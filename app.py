@@ -42,7 +42,7 @@ with st.form("formulario_diagnostico"):
 
     col1, col2 = st.columns(2)
     with col1:
-        nombre = st.text_input("¿Cuál es tu nombre?", placeholder="Ej. Ignacio")
+        nombre = st.text_input("¿Cuál es tu nombre?", placeholder="Ej. Maria")
         genero_libre = st.text_input(
             "¿Cuál es tu género?",
             placeholder="Ej. HOMBRE, MUJER, OTRO"
