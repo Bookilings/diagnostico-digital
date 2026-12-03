@@ -6,22 +6,32 @@ import requests
 import streamlit as st
 
 
-def guardar_respuesta(fila: dict) -> bool:
+def guardar_respuesta(fila: dict) -> tuple[bool, str]:
     """Envía una respuesta a la hoja de Google Sheets.
 
     Usa la URL de la aplicación web de Apps Script guardada en los
     "Secrets" de Streamlit con el nombre SHEETS_WEBHOOK_URL. Si todavía
     no está configurada, la app sigue funcionando y solo avisa que no se guardó.
+    Devuelve (se_guardó, motivo_si_falló).
     """
     try:
-        url = st.secrets["SHEETS_WEBHOOK_URL"]
+        url = str(st.secrets["SHEETS_WEBHOOK_URL"]).strip()
     except Exception:
-        return False
+        return False, "Falta SHEETS_WEBHOOK_URL en los Secrets de Streamlit."
+    if not url.startswith("https://script.google.com/macros/s/") or not url.endswith("/exec"):
+        return False, "La URL en Secrets no es la de la aplicación web (debe empezar con https://script.google.com/macros/s/ y terminar en /exec)."
     try:
-        r = requests.post(url, json=fila, timeout=15)
-        return r.ok and "ok" in r.text.lower()
-    except requests.RequestException:
-        return False
+        r = requests.post(url, json=fila, timeout=20)
+    except requests.RequestException as e:
+        return False, f"No hubo conexión con Google ({type(e).__name__})."
+    texto = r.text.strip()
+    if r.ok and texto.lower() == "ok":
+        return True, ""
+    if "accounts.google.com" in r.url or "<html" in texto.lower()[:200]:
+        return False, (f"Google respondió con una página en lugar de 'ok' (código {r.status_code}). "
+                       "Revisa que la implementación tenga acceso para 'Cualquier usuario' "
+                       "y que el código de apps_script.gs esté guardado en esa versión.")
+    return False, f"Respuesta de Google: {texto[:200]} (código {r.status_code})"
 
 
 # Configuración de la página
@@ -42,7 +52,7 @@ with st.form("formulario_diagnostico"):
 
     col1, col2 = st.columns(2)
     with col1:
-        nombre = st.text_input("¿Cuál es tu nombre?", placeholder="Ej. Maria")
+        nombre = st.text_input("¿Cuál es tu nombre?", placeholder="Ej. Ignacio")
         genero_libre = st.text_input(
             "¿Cuál es tu género?",
             placeholder="Ej. HOMBRE, MUJER, OTRO"
@@ -146,11 +156,15 @@ if enviado:
                 "horas_semanales": round(horas_semanales, 2),
                 "etapa": etapa,
             }
-            if guardar_respuesta(fila):
+            guardado, motivo = guardar_respuesta(fila)
+            if guardado:
                 st.session_state["ultimo_envio"] = clave_envio
                 st.toast("✅ Tu respuesta quedó registrada.")
             else:
-                st.info("Tu diagnóstico se generó, pero la respuesta no se pudo registrar en la hoja del grupo.")
+                st.info(
+                    "Tu diagnóstico se generó, pero la respuesta no se pudo registrar en la hoja del grupo.\n\n"
+                    f"Detalle técnico: {motivo}"
+                )
 
         st.divider()
         st.subheader(f"📊 Reporte de Diagnóstico Digital — {nombre_limpio}")
